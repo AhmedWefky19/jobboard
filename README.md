@@ -18,11 +18,15 @@ from the terminal or from a web page built to be looked at.
 - Shows the results as a paginated web page with a filter form, or as a table in
   the terminal.
 - Exports the current filter to CSV or JSON.
-- Has 118 automated tests that run on Linux, Windows and macOS in GitHub Actions.
+- Ranks the stored postings against a CV with TF-IDF and cosine similarity, and
+  shows the keywords behind every score (see [Match a CV](#match-a-cv-against-the-postings)).
+- Has 152 automated tests that run on Linux, Windows and macOS in GitHub Actions.
 
 ## Quick start
 
-You need Python 3.10 or newer. Nothing else, and no API key.
+You need Python 3.10 or newer. Nothing else, and no API key. The first
+`pip install` downloads scikit-learn, pypdf and python-docx as prebuilt wheels
+(about 40 MB); nothing compiles.
 
 ### Windows (PowerShell)
 
@@ -82,6 +86,9 @@ interface that reads well on a laptop and on a phone:
 - **States that are designed, not default.** A staggered reveal for the results, a
   thin progress line while the next result set loads, a reading-progress bar on the
   detail page, and an empty state that suggests the tags people search for.
+- **A CV page that ranks the whole index.** Paste a CV or upload a PDF and the
+  postings come back ordered by TF-IDF cosine similarity, with the shared keywords
+  under each score. The next section explains exactly how that number is made.
 - **Responsive and keyboard friendly.** One column down to 360 px, visible focus
   rings, a skip link, semantic headings, and `prefers-reduced-motion` turns every
   animation off.
@@ -94,6 +101,43 @@ command you need.
   <img src="docs/screenshot-phone.png" width="300" alt="The same page on a phone">
   <img src="docs/screenshot-detail.png" width="620" alt="A job detail page">
 </p>
+
+## Match a CV against the postings
+
+The `/match` page ranks the stored postings against a CV. Paste the text or upload a
+PDF, DOCX, TXT or MD file (5 MB limit) and it shows the 20 best postings, each with a
+match percentage and the keywords that produced it. There is also an example CV so a
+visitor with no CV at hand can see the page work.
+
+![The CV matching page: a pasted CV on the left, how the score is made on the right, and the ranked postings below](docs/screenshot-match.png)
+
+It is **TF-IDF with cosine similarity**, which is keyword and phrase overlap. It is
+not an AI model, it needs no API key, and the page says so:
+
+1. Each posting becomes one document: its `title`, its `tags` and its `description`.
+2. `TfidfVectorizer` from scikit-learn weighs every word and word pair. A term that
+   appears in almost every posting counts for little; a rare term counts a lot.
+   English stop words plus a short list of advert filler (`team`, `experience`,
+   `role`, `apply`) are dropped, and terms found in more than 85% of postings are
+   ignored.
+3. The CV becomes a query in the same vector space. The score is the cosine
+   similarity between the query vector and each posting vector, shown as a percentage.
+4. Both vectors are L2-normalised, so the cosine *is* the dot product. The keywords
+   listed under a match are therefore exactly the terms that produced the score,
+   ordered by how much each one added to it.
+
+Two things worth knowing before reading the numbers:
+
+- **Small percentages are normal.** A posting is several times longer than a CV, so
+  even a strong match lands around 5 to 15%. Compare postings with each other, and
+  read the keywords rather than only the number.
+- **It compares words, not meaning.** `ML` and `machine learning` are different terms
+  to it, and seniority or salary play no part in the score.
+
+Uploads use `pypdf` for PDF text and `python-docx` for DOCX; TXT and MD are decoded
+directly. A scanned PDF is only pictures, so it has no text to read and the page says
+that instead of guessing. The first ranking after a `fetch` fits the index (about 1.5
+seconds for 900 postings); later requests reuse it until the table changes.
 
 ## Usage
 
@@ -190,7 +234,7 @@ The database is created on first use, including any missing parent directory.
 
 The app runs as-is on [Render](https://render.com)'s free web service plan:
 
-**Live demo:** https://jobboard-xxxx.onrender.com <!-- replace with the URL Render gives you -->
+**Live demo:** <https://jobboard-wy07.onrender.com>
 
 Everything the deploy needs is in the repository:
 
@@ -206,8 +250,12 @@ empty. `scripts/render-start.sh` therefore fetches two API pages (600 postings) 
 first boot and then execs:
 
 ```console
-gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 2 --threads 4
+gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 1 --threads 4
 ```
+
+One worker with four threads, not two workers: the CV page keeps a fitted TF-IDF
+index in memory (about 250 MB once it has scored a CV), and two of those do not fit
+in the free plan's 512 MB. `render.yaml` sets `WEB_CONCURRENCY=1` for that reason.
 
 The seed is safe to repeat: it only runs when the `jobs` table is empty, it is capped
 by `timeout 90`, the API client retries with a backoff and treats HTTP 429 as
@@ -218,7 +266,7 @@ empty state). A restart re-seeds, because the SQLite file does not survive it.
 | --- | --- | --- |
 | `PORT` | set by Render (`10000`) | Port gunicorn binds to |
 | `JOBBOARD_DB` | `jobs.db` | Where the SQLite file lives |
-| `WEB_CONCURRENCY` | `2` | gunicorn workers |
+| `WEB_CONCURRENCY` | `1` | gunicorn workers (one index in memory fits the free plan) |
 | `JOBBOARD_SEED_PAGES` | `2` | API pages fetched on first boot |
 | `JOBBOARD_SEED_TIMEOUT` | `90` | Seconds the seed may take before it is abandoned |
 
@@ -268,6 +316,7 @@ queries.search_jobs      JobFilter -> WHERE / ORDER BY / LIMIT
         |
         +--> cli.py   table output, CSV/JSON export
         +--> web.py   Flask page with the same filters
+        +--> matching.rank_jobs   CV text -> TF-IDF cosine ranking (the /match page)
 ```
 
 | Module | Responsibility |
@@ -278,6 +327,8 @@ queries.search_jobs      JobFilter -> WHERE / ORDER BY / LIMIT
 | `jobboard/storage.py` | Schema, upsert, indexes, sync log, summary queries |
 | `jobboard/queries.py` | `JobFilter` plus parameterised search and paging |
 | `jobboard/analytics.py` | Aggregates for the dashboard strip: companies, tags, places, remote share |
+| `jobboard/matching.py` | TF-IDF index over the postings, cosine similarity, the terms behind a score |
+| `jobboard/cvfiles.py` | PDF, DOCX, TXT and MD uploads to plain text |
 | `jobboard/service.py` | Orchestrates one ingestion run and returns a report |
 | `jobboard/cli.py` | Argument parsing and the five commands |
 | `jobboard/web.py` | Flask app factory, blueprint, templates, CSS and JavaScript |
@@ -304,9 +355,9 @@ Decisions worth knowing about:
 ```console
 $ python -m pip install -r requirements-dev.txt
 $ python -m pytest -q
-........................................................................ [ 76%]
-......................                                                   [100%]
-118 passed in 0.80s
+........................................................................ [ 94%]
+........                                                                 [100%]
+152 passed in 1.9s
 ```
 
 The suite covers HTML stripping, record parsing, retries and API errors,
@@ -314,8 +365,11 @@ pagination, the upsert and its counters, every filter and sort, paging edges,
 the CSV/JSON export, the CLI exit codes, and the web routes including HTML
 escaping. The dashboard has its own tests for the aggregates, and the pages are
 tested for the counters, the analytics panels, the filter chips, the empty state
-and the detail layout. No test touches the network: a fake session and a fake API
-client stand in for the real one.
+and the detail layout. The CV matching has its own tests for the ranking order, the
+score range, the term contributions that add up to the cosine, the coverage count,
+the 100% case of an identical text, and every upload path (TXT, DOCX, a hand-written
+PDF, a broken PDF, an unsupported type and an oversized file). No test touches the
+network: a fake session and a fake API client stand in for the real one.
 
 ## Continuous integration
 
@@ -346,9 +400,11 @@ job-aggregator/
 │   ├── text.py            HTML to text
 │   ├── formatting.py      dates and "3 h ago"
 │   ├── analytics.py       dashboard aggregates
+│   ├── matching.py        TF-IDF and cosine similarity for the CV page
+│   ├── cvfiles.py         CV uploads to plain text (PDF, DOCX, TXT, MD)
 │   ├── templates/         Jinja templates
 │   └── static/            style.css and app.js
-├── tests/                 118 tests and a sample API payload
+├── tests/                 152 tests and a sample API payload
 ├── docs/                  the screenshots above
 ├── wsgi.py                WSGI entry point for gunicorn
 ├── scripts/render-start.sh  seed-if-empty + gunicorn (used by Render)

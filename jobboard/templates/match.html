@@ -1,0 +1,150 @@
+{% extends "base.html" %}
+{% block title %}Match your CV - JobBoard{% endblock %}
+
+{% block content %}
+<section class="hero hero-compact">
+  <div class="hero-copy">
+    <p class="eyebrow">
+      <span class="pulse" aria-hidden="true"></span>
+      CV matching &middot; TF-IDF cosine similarity
+    </p>
+    <h1 class="compact-title">Match your CV to the postings</h1>
+    {% if not (result and result.matches) %}
+    <p class="lede">
+      Paste a CV or upload a file. Every posting in the index is turned into a
+      TF-IDF vector and compared with your CV by cosine similarity, then the best
+      {{ top_matches }} are ranked below with the keywords that produced each score.
+      It compares words and short phrases, not meaning.
+    </p>
+    {% endif %}
+  </div>
+</section>
+
+<div class="match-grid">
+  <form class="match-form" method="post" action="{{ url_for('jobboard.match') }}"
+        enctype="multipart/form-data" data-filter-form>
+    <div class="field">
+      <label for="cv_text">CV text</label>
+      <textarea id="cv_text" name="cv_text" rows="{{ 6 if result and result.matches else 14 }}" spellcheck="false"
+                placeholder="Paste the CV here: skills, tools, job titles, education.">{{ cv_text }}</textarea>
+      <p class="field-hint">Plain text is enough. Lists of tools and job titles score best.</p>
+    </div>
+
+    <div class="field">
+      <label for="cv_file">Or upload a file</label>
+      <input id="cv_file" type="file" name="cv_file" accept=".pdf,.docx,.txt,.md">
+      <p class="field-hint">PDF, DOCX, TXT or MD, up to {{ max_mb }} MB. A file replaces the pasted text.</p>
+    </div>
+
+    <div class="field actions">
+      <button type="submit" class="btn btn-primary">Rank the postings</button>
+      <a class="link-reset" href="{{ url_for('jobboard.match', example=1) }}">Use an example CV</a>
+    </div>
+  </form>
+
+  <aside class="panel match-how">
+    <header class="panel-head">
+      <h2>How the score works</h2>
+      <p class="panel-note">no model</p>
+    </header>
+    <ol class="how-list">
+      <li>Each posting becomes one document: its <strong>title</strong>, its <strong>tags</strong>
+        and its <strong>description</strong>.</li>
+      <li><strong>TF-IDF</strong> weighs every word and word pair. A word that shows up in
+        every posting counts for little; a rare one counts a lot.</li>
+      <li>Your CV becomes a query in the same space, and the score is the
+        <strong>cosine similarity</strong> between the two vectors, shown as a percentage.</li>
+      <li>The keywords under a match are the terms both sides share, ordered by how much
+        each one added to the score. They add up to the percentage.</li>
+    </ol>
+    <p class="panel-foot">
+      A score in the high single digits is already a strong match: a posting is several
+      times longer than a CV, so the two vectors never line up completely. Compare the
+      postings with each other, and read the keywords, not only the number.
+    </p>
+  </aside>
+</div>
+
+{% if error %}
+<div class="notice notice-error" role="alert">
+  <strong>That did not work.</strong> {{ error }}
+</div>
+{% endif %}
+
+{% if result and result.matches %}
+<section class="results" id="results">
+  <div class="result-bar">
+    <p>
+      <strong>{{ result.matches | length }}</strong> best
+      {{ 'match' if result.matches | length == 1 else 'matches' }}
+      out of {{ result.postings | num }} postings
+      {% if source %}&middot; from <span class="match-source">{{ source }}</span>{% endif %}
+      &middot; {{ result.cv_terms | num }} distinct terms came from the CV
+    </p>
+    <p class="result-meta">ranked by cosine similarity</p>
+  </div>
+
+  <ul class="job-list">
+    {% for match in result.matches %}
+    <li class="job-card match-card" style="--i: {{ loop.index0 if loop.index0 < 9 else 9 }}">
+      <div class="match-score" aria-hidden="true">
+        <span class="score-value">{{ '%.1f' | format(match.score) }}<small>%</small></span>
+        <span class="score-bar"><i style="--w: {{ (match.score / top_score * 100) | round(1) }}%"></i></span>
+      </div>
+      <div class="job-body">
+        <div class="job-head">
+          <h2 class="job-title">
+            <a href="{{ url_for('jobboard.job_detail', slug=match.job.slug) }}">{{ match.job.title }}</a>
+          </h2>
+          <time class="job-when" datetime="{{ match.job.posted_at.isoformat() }}">{{ match.job.posted_at | ago }}</time>
+        </div>
+        <p class="job-meta">
+          <span class="job-company">{{ match.job.company or 'Unknown company' }}</span>
+          <span class="sep" aria-hidden="true">&middot;</span>
+          <span class="job-place">{{ match.job.location or 'Location not given' }}</span>
+          {% if match.job.remote %}<span class="badge badge-remote">Remote</span>{% endif %}
+          <span class="sr-only">Match score {{ '%.1f' | format(match.score) }} percent</span>
+        </p>
+        {% if match.terms %}
+        <ul class="match-terms" aria-label="Shared keywords">
+          {% for term in match.terms %}
+          <li title="added {{ '%.2f' | format(term.weight * 100) }} points">{{ term.term }}</li>
+          {% endfor %}
+        </ul>
+        {% endif %}
+        <p class="match-coverage">
+          Contains {{ match.coverage }} of the {{ match.key_terms }} key terms from your CV.
+        </p>
+      </div>
+      <div class="job-side">
+        <a class="btn btn-ghost" href="{{ url_for('jobboard.job_detail', slug=match.job.slug) }}">Details</a>
+        {% if match.job.url %}
+        <a class="job-source" href="{{ match.job.url }}" rel="noopener noreferrer" target="_blank">Original ad
+          <span aria-hidden="true">&nearr;</span><span class="sr-only">(opens in a new tab)</span></a>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+
+  <p class="match-disclaimer">
+    Scores are keyword and phrase overlap between your CV and each posting's text.
+    A posting can rank low and still be a good job, and the top one can still be a bad
+    fit: read the advert before you apply.
+  </p>
+</section>
+{% elif not error and total_postings == 0 %}
+<div class="empty">
+  <h2>No postings to match against yet</h2>
+  <p>Fetch a few pages from the API first, then come back.</p>
+  <pre><code>python -m jobboard fetch
+python -m jobboard serve</code></pre>
+</div>
+{% elif not error %}
+<div class="match-idle">
+  <p class="muted">Nothing has been ranked yet. Paste a CV above, or
+    <a href="{{ url_for('jobboard.match', example=1) }}">try the example CV</a> to see
+    how the scoring reads.</p>
+</div>
+{% endif %}
+{% endblock %}

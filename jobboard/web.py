@@ -16,12 +16,17 @@ from flask import (
 
 from .analytics import board_analytics
 from .cli import default_db_path
+from .cvfiles import extract_cv_text
 from .formatting import format_date, humanize_ago
+from .matching import EXAMPLE_CV, MAX_UPLOAD_BYTES, CvError, rank_jobs
 from .queries import DEFAULT_SORT, MAX_PER_PAGE, SORTS, JobFilter, search_jobs
 from .storage import JobStore
 from .text import shorten
 
 bp = Blueprint("jobboard", __name__, template_folder="templates", static_folder="static")
+
+#: How many postings the CV page ranks and shows.
+TOP_MATCHES = 20
 
 
 def _int_arg(name: str, default: int, *, low: int, high: int) -> int:
@@ -49,6 +54,8 @@ def create_app(db_path: str | None = None, *, per_page: int = 10) -> Flask:
     app = Flask(__name__, template_folder="templates", static_folder="static")
     app.config["JOBBOARD_DB"] = db_path or default_db_path()
     app.config["JOBBOARD_PER_PAGE"] = per_page
+    # An uploaded CV is small; anything bigger than this is a mistake, not a CV.
+    app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_BYTES
 
     with JobStore(app.config["JOBBOARD_DB"]) as store:
         store.init_schema()
@@ -128,6 +135,51 @@ def job_detail(slug: str):
     return render_template("detail.html", job=job)
 
 
+@bp.route("/match", methods=["GET", "POST"])
+def match():
+    """Rank the stored postings against a pasted or uploaded CV."""
+    error = ""
+    cv_text = ""
+    result = None
+    source = ""
+
+    if request.method == "POST":
+        cv_text = request.form.get("cv_text", "")
+        upload = request.files.get("cv_file")
+        try:
+            if upload is not None and upload.filename:
+                cv_text = extract_cv_text(upload.filename, upload.read())
+                source = upload.filename
+            result = rank_jobs(_store(), cv_text, limit=TOP_MATCHES)
+            if result.is_empty:
+                error = (
+                    "No stored posting shares a keyword with this CV. Try adding the "
+                    "tools, languages and job titles you want to be matched on."
+                )
+        except CvError as exc:
+            error = str(exc)
+        status = 400 if error else 200
+    else:
+        if request.args.get("example"):
+            cv_text = EXAMPLE_CV
+        status = 200
+
+    return (
+        render_template(
+            "match.html",
+            cv_text=cv_text,
+            error=error,
+            result=result,
+            source=source,
+            top_score=result.matches[0].score if result and result.matches else 0.0,
+            total_postings=_store().count(),
+            max_mb=MAX_UPLOAD_BYTES // (1024 * 1024),
+            top_matches=TOP_MATCHES,
+        ),
+        status,
+    )
+
+
 @bp.get("/healthz")
 def healthz():
     store = _store()
@@ -137,6 +189,25 @@ def healthz():
 @bp.app_errorhandler(404)
 def not_found(error):
     return render_template("404.html"), 404
+
+
+@bp.app_errorhandler(413)
+def too_large(error):
+    """Flask raises this before the view runs when an upload passes the limit."""
+    return (
+        render_template(
+            "match.html",
+            cv_text="",
+            error=f"That file is larger than {MAX_UPLOAD_BYTES // (1024 * 1024)} MB.",
+            result=None,
+            source="",
+            top_score=0.0,
+            total_postings=_store().count(),
+            max_mb=MAX_UPLOAD_BYTES // (1024 * 1024),
+            top_matches=TOP_MATCHES,
+        ),
+        413,
+    )
 
 
 def _per_page_default() -> int:

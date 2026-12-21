@@ -15,7 +15,8 @@ services:
       # Render sets PORT itself (10000 by default); scripts/render-start.sh reads it.
       - key: PYTHONUNBUFFERED
         value: "1"
-      # Two gunicorn workers is plenty for the free plan; SQLite stays happy
-      # because the database is only written while seeding, before gunicorn starts.
+      # One gunicorn worker, four threads (see scripts/render-start.sh). The CV
+      # page keeps a fitted TF-IDF index in memory - about 250 MB once it has
+      # scored a CV - so two workers would not fit in the free plan's 512 MB.
       - key: WEB_CONCURRENCY
-        value: "2"
+        value: "1"
