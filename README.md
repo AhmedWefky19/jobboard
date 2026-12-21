@@ -186,6 +186,66 @@ returns a small JSON health check.
 
 The database is created on first use, including any missing parent directory.
 
+## Deploy (free, on Render)
+
+The app runs as-is on [Render](https://render.com)'s free web service plan:
+
+**Live demo:** https://jobboard-xxxx.onrender.com <!-- replace with the URL Render gives you -->
+
+Everything the deploy needs is in the repository:
+
+| File | Why |
+| --- | --- |
+| `wsgi.py` | Exposes the Flask app as `app` for gunicorn (`create_app()` is a factory, so there is no importable `app` otherwise) |
+| `requirements-prod.txt` | `requirements.txt` plus gunicorn, installed at build time |
+| `render.yaml` | Blueprint: Python web service, free plan, build and start commands, `/healthz` health check |
+| `scripts/render-start.sh` | Seeds the database when it is empty, then starts gunicorn on `$PORT` |
+
+Render's disk is ephemeral and `jobs.db` is git-ignored, so a fresh container starts
+empty. `scripts/render-start.sh` therefore fetches two API pages (600 postings) on
+first boot and then execs:
+
+```console
+gunicorn wsgi:app --bind 0.0.0.0:$PORT --workers 2 --threads 4
+```
+
+The seed is safe to repeat: it only runs when the `jobs` table is empty, it is capped
+by `timeout 90`, the API client retries with a backoff and treats HTTP 429 as
+retryable, and a failed seed still lets the server start (the page then shows its
+empty state). A restart re-seeds, because the SQLite file does not survive it.
+
+| Environment variable | Default | Meaning |
+| --- | --- | --- |
+| `PORT` | set by Render (`10000`) | Port gunicorn binds to |
+| `JOBBOARD_DB` | `jobs.db` | Where the SQLite file lives |
+| `WEB_CONCURRENCY` | `2` | gunicorn workers |
+| `JOBBOARD_SEED_PAGES` | `2` | API pages fetched on first boot |
+| `JOBBOARD_SEED_TIMEOUT` | `90` | Seconds the seed may take before it is abandoned |
+
+### First deploy, click by click
+
+1. Push this repository to GitHub with `render.yaml` at the root.
+2. Sign in at <https://dashboard.render.com> and connect the GitHub account that owns the repo.
+3. **New +** (top right) -> **Blueprint**.
+4. Pick the `AhmedWefky19/jobboard` repository -> **Connect**.
+5. Blueprint name `jobboard`, branch `main` (Render pre-fills both from `render.yaml`) -> **Apply**.
+6. Wait for the build to finish (2-4 minutes); the service shows **Live** and the URL
+   `https://jobboard-xxxx.onrender.com` appears at the top of the service page.
+7. Open the URL. The seed ran during the deploy, so the counters and job cards are
+   already filled.
+
+Free services sleep after 15 minutes without traffic, so the first visit afterwards
+takes 30-60 seconds to wake. Nothing else is limited: no card, no cost.
+
+### Deploying without the blueprint
+
+If you prefer to click through the service form instead of the blueprint:
+
+- **New +** -> **Web Service** -> pick the repo
+- Runtime **Python 3**, Build command `pip install -r requirements-prod.txt`,
+  Start command `bash scripts/render-start.sh`, Instance type **Free**,
+  Health check path `/healthz`
+
 ## Architecture
 
 ```
@@ -290,9 +350,13 @@ job-aggregator/
 │   └── static/            style.css and app.js
 ├── tests/                 118 tests and a sample API payload
 ├── docs/                  the screenshots above
+├── wsgi.py                WSGI entry point for gunicorn
+├── scripts/render-start.sh  seed-if-empty + gunicorn (used by Render)
+├── render.yaml            Render blueprint (free plan)
 ├── .github/workflows/tests.yml
 ├── requirements.txt
 ├── requirements-dev.txt
+├── requirements-prod.txt  requirements.txt + gunicorn
 ├── pyproject.toml
 └── README.md
 ```

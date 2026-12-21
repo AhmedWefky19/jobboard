@@ -1,0 +1,21 @@
+# Render blueprint: https://render.com/docs/blueprint-spec
+# Deploy with New + Blueprint, pick this repository, then Apply.
+services:
+  - type: web
+    name: jobboard
+    runtime: python
+    plan: free
+    region: frankfurt
+    branch: main
+    buildCommand: pip install -r requirements-prod.txt
+    startCommand: bash scripts/render-start.sh
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      # Render sets PORT itself (10000 by default); scripts/render-start.sh reads it.
+      - key: PYTHONUNBUFFERED
+        value: "1"
+      # Two gunicorn workers is plenty for the free plan; SQLite stays happy
+      # because the database is only written while seeding, before gunicorn starts.
+      - key: WEB_CONCURRENCY
+        value: "2"

@@ -1,0 +1,4 @@
+# Production dependencies for a hosted deployment (Render, Railway, Fly.io...).
+# Local development only needs requirements.txt.
+-r requirements.txt
+gunicorn>=22.0,<24
