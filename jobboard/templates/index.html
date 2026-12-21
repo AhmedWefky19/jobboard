@@ -1,0 +1,267 @@
+{% extends "base.html" %}
+{% block title %}JobBoard - {{ result.total }} job listings{% endblock %}
+
+{% block content %}
+{% set has_filters = filters.keyword or filters.location or filters.company or filters.remote is not none %}
+<section class="hero{% if has_filters %} hero-compact{% endif %}">
+  <div class="hero-copy">
+    <p class="eyebrow">
+      <span class="pulse" aria-hidden="true"></span>
+      Live index
+      {% if last_sync %}<span class="eyebrow-sep">&middot;</span> synced {{ last_sync.finished_at[11:16] }} UTC{% endif %}
+    </p>
+    {% if has_filters %}
+    <h1 class="compact-title">Results</h1>
+    {% else %}
+    <h1>Find the posting<br><span class="grad-text">that fits you</span></h1>
+    <p class="lede">
+      {{ analytics.total | num }} open listings from {{ analytics.companies | num }} companies,
+      indexed in one place. Search the words you care about, narrow it to a city or to remote
+      work, and read the original ad in one click.
+    </p>
+    {% endif %}
+  </div>
+  {% if not has_filters %}
+  <ul class="stat-row">
+    <li class="stat">
+      <span class="stat-value" data-count-to="{{ analytics.total }}">{{ analytics.total | num }}</span>
+      <span class="stat-label">postings</span>
+    </li>
+    <li class="stat">
+      <span class="stat-value" data-count-to="{{ analytics.companies }}">{{ analytics.companies | num }}</span>
+      <span class="stat-label">companies</span>
+    </li>
+    <li class="stat">
+      <span class="stat-value" data-count-to="{{ analytics.remote_count }}">{{ analytics.remote_count | num }}</span>
+      <span class="stat-label">remote friendly</span>
+    </li>
+    <li class="stat">
+      <span class="stat-value" data-count-to="{{ analytics.locations }}">{{ analytics.locations | num }}</span>
+      <span class="stat-label">cities</span>
+    </li>
+  </ul>
+  {% endif %}
+</section>
+
+<div class="sticky-rail">
+  <form class="filters" method="get" action="{{ url_for('jobboard.index') }}" role="search" data-filter-form>
+    <div class="field field-wide">
+      <label for="q">Keywords</label>
+      <input id="q" type="search" name="q" value="{{ filters.keyword }}"
+             placeholder="python, data, designer" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="location">Location</label>
+      <input id="location" type="text" name="location" value="{{ filters.location }}"
+             list="known-locations" placeholder="Berlin" autocomplete="off">
+      <datalist id="known-locations">
+        {% for place in locations %}<option value="{{ place }}">{% endfor %}
+      </datalist>
+    </div>
+    <div class="field">
+      <label for="company">Company</label>
+      <input id="company" type="text" name="company" value="{{ filters.company }}"
+             placeholder="Acme" autocomplete="off">
+    </div>
+    <div class="field">
+      <label for="remote">Work mode</label>
+      <select id="remote" name="remote">
+        <option value="" {% if filters.remote is none %}selected{% endif %}>Any</option>
+        <option value="1" {% if filters.remote is sameas true %}selected{% endif %}>Remote only</option>
+        <option value="0" {% if filters.remote is sameas false %}selected{% endif %}>On-site only</option>
+      </select>
+    </div>
+    <div class="field">
+      <label for="sort">Sort by</label>
+      <select id="sort" name="sort">
+        {% for key, _ in sorts.items() %}
+        <option value="{{ key }}" {% if filters.sort == key %}selected{% endif %}>{{ key }}</option>
+        {% endfor %}
+      </select>
+    </div>
+    <div class="field actions">
+      <button type="submit" class="btn btn-primary">Search</button>
+      <a class="link-reset" href="{{ url_for('jobboard.index') }}">Reset</a>
+    </div>
+  </form>
+</div>
+
+{% if has_filters %}
+<div class="chips" aria-label="Active filters">
+  {% if filters.keyword %}
+  <a class="chip" href="{{ chip_url('q') }}">&ldquo;{{ filters.keyword }}&rdquo;
+    <span class="chip-x" aria-hidden="true">&times;</span><span class="sr-only">Remove keyword filter</span></a>
+  {% endif %}
+  {% if filters.location %}
+  <a class="chip" href="{{ chip_url('location') }}">{{ filters.location }}
+    <span class="chip-x" aria-hidden="true">&times;</span><span class="sr-only">Remove location filter</span></a>
+  {% endif %}
+  {% if filters.company %}
+  <a class="chip" href="{{ chip_url('company') }}">{{ filters.company }}
+    <span class="chip-x" aria-hidden="true">&times;</span><span class="sr-only">Remove company filter</span></a>
+  {% endif %}
+  {% if filters.remote is not none %}
+  <a class="chip" href="{{ chip_url('remote') }}">{{ 'Remote only' if filters.remote else 'On-site only' }}
+    <span class="chip-x" aria-hidden="true">&times;</span><span class="sr-only">Remove work mode filter</span></a>
+  {% endif %}
+  <a class="chip chip-clear" href="{{ url_for('jobboard.index') }}">Clear all</a>
+</div>
+{% endif %}
+
+{% if not has_filters and analytics.has_data %}
+<section class="analytics" aria-label="The board at a glance">
+  <article class="panel">
+    <header class="panel-head">
+      <h2>Top companies</h2>
+      <p class="panel-note">postings each</p>
+    </header>
+    {% if analytics.top_companies %}
+    <ul class="bars">
+      {% for bar in analytics.top_companies %}
+      <li class="bar-row">
+        <span class="bar-label" title="{{ bar.label }}">{{ bar.label }}</span>
+        <span class="bar"><i style="--w: {{ bar.percent }}%"></i></span>
+        <span class="bar-count">{{ bar.count | num }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="panel-empty">No companies stored yet.</p>
+    {% endif %}
+  </article>
+
+  <article class="panel">
+    <header class="panel-head">
+      <h2>Remote share</h2>
+      <p class="panel-note">of the whole index</p>
+    </header>
+    <p class="big-number">{{ analytics.remote_percent }}<span>%</span></p>
+    <p class="panel-note">{{ analytics.remote_count | num }} of {{ analytics.total | num }} postings allow remote work</p>
+    <div class="split" aria-hidden="true">
+      <span class="split-remote" style="--w: {{ analytics.remote_percent }}%"></span>
+    </div>
+    <ul class="legend">
+      <li><span class="swatch swatch-remote" aria-hidden="true"></span>Remote <strong>{{ analytics.remote_count | num }}</strong></li>
+      <li><span class="swatch swatch-onsite" aria-hidden="true"></span>On-site <strong>{{ analytics.onsite_count | num }}</strong></li>
+    </ul>
+    <p class="panel-foot">Posted in the last 7 days: <strong>{{ analytics.fresh_count | num }}</strong></p>
+  </article>
+
+  <article class="panel">
+    <header class="panel-head">
+      <h2>Most common tags</h2>
+      <p class="panel-note">postings per tag</p>
+    </header>
+    {% if analytics.top_tags %}
+    <ul class="bars">
+      {% for bar in analytics.top_tags %}
+      <li class="bar-row">
+        <a class="bar-label" href="{{ url_for('jobboard.index', q=bar.label) }}">{{ bar.label }}</a>
+        <span class="bar"><i style="--w: {{ bar.percent }}%"></i></span>
+        <span class="bar-count">{{ bar.count | num }}</span>
+      </li>
+      {% endfor %}
+    </ul>
+    {% else %}
+    <p class="panel-empty">No tags stored yet.</p>
+    {% endif %}
+  </article>
+</section>
+{% endif %}
+
+<section class="results" id="results">
+  <div class="result-bar">
+    <p>
+      {% if result.total %}
+        <strong>{{ result.total | num }}</strong> match{{ '' if result.total == 1 else 'es' }}
+        {% if filters.keyword %}for &ldquo;{{ filters.keyword }}&rdquo;{% endif %}
+        {% if filters.location %}in {{ filters.location }}{% endif %}
+        {% if filters.company %}at {{ filters.company }}{% endif %}
+        &middot; showing {{ result.first_index | num }}-{{ result.last_index | num }}
+      {% endif %}
+    </p>
+    {% if result.total %}<p class="result-meta">sorted by {{ filters.sort }}</p>{% endif %}
+  </div>
+
+  {% if result.jobs %}
+  <ul class="job-list">
+    {% for job in result.jobs %}
+    <li class="job-card" style="--i: {{ loop.index0 if loop.index0 < 9 else 9 }}">
+      <div class="job-mark" aria-hidden="true">{{ job.company[:2] | upper or 'JB' }}</div>
+      <div class="job-body">
+        <div class="job-head">
+          <h2 class="job-title"><a href="{{ url_for('jobboard.job_detail', slug=job.slug) }}">{{ job.title }}</a></h2>
+          <time class="job-when" datetime="{{ job.posted_at.isoformat() }}">{{ job.posted_at | ago }}</time>
+        </div>
+        <p class="job-meta">
+          <span class="job-company">{{ job.company or 'Unknown company' }}</span>
+          <span class="sep" aria-hidden="true">&middot;</span>
+          <span class="job-place">{{ job.location or 'Location not given' }}</span>
+          {% if job.remote %}<span class="badge badge-remote">Remote</span>{% endif %}
+        </p>
+        <p class="job-snippet">{{ job.description | shorten(190) }}</p>
+        {% if job.tags %}
+        <ul class="job-tags">
+          {% for tag in job.tags[:4] %}<li>{{ tag }}</li>{% endfor %}
+        </ul>
+        {% endif %}
+      </div>
+      <div class="job-side">
+        <a class="btn btn-ghost" href="{{ url_for('jobboard.job_detail', slug=job.slug) }}">Details</a>
+        {% if job.url %}
+        <a class="job-source" href="{{ job.url }}" rel="noopener noreferrer" target="_blank">Original ad
+          <span aria-hidden="true">&nearr;</span><span class="sr-only">(opens in a new tab)</span></a>
+        {% endif %}
+      </div>
+    </li>
+    {% endfor %}
+  </ul>
+
+  {% if result.pages > 1 %}
+  <nav class="pager" aria-label="Pages">
+    {% if result.has_previous %}
+      <a class="btn btn-ghost" href="{{ page_url(result.page - 1) }}">&larr; Previous</a>
+    {% else %}
+      <span class="btn btn-ghost is-disabled" aria-disabled="true">&larr; Previous</span>
+    {% endif %}
+    <span class="pager-status">Page {{ result.page }} of {{ result.pages }}</span>
+    {% if result.has_next %}
+      <a class="btn btn-ghost" href="{{ page_url(result.page + 1) }}">Next &rarr;</a>
+    {% else %}
+      <span class="btn btn-ghost is-disabled" aria-disabled="true">Next &rarr;</span>
+    {% endif %}
+  </nav>
+  {% endif %}
+
+  {% else %}
+  <div class="empty">
+    <div class="empty-art" aria-hidden="true">
+      <svg viewBox="0 0 48 48" width="46" height="46" fill="none" stroke="currentColor"
+           stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <circle cx="21" cy="21" r="11"/><path d="M29.5 29.5 40 40"/>
+      </svg>
+    </div>
+    {% if analytics.has_data %}
+    <h2>No postings matched these filters</h2>
+    <p>Try a shorter keyword, a different city, or clear the filters to see the whole index.</p>
+    <div class="empty-actions">
+      <a class="btn btn-primary" href="{{ url_for('jobboard.index') }}">Clear filters</a>
+    </div>
+    {% if analytics.top_tags %}
+    <div class="suggest">
+      <span class="suggest-label">Popular tags</span>
+      {% for tag in analytics.top_tags[:4] %}
+      <a class="chip" href="{{ url_for('jobboard.index', q=tag.label) }}">{{ tag.label }}</a>
+      {% endfor %}
+    </div>
+    {% endif %}
+    {% else %}
+    <h2>Nothing here yet</h2>
+    <p>The database is empty. Fetch a few pages from the API, then reload this page.</p>
+    <pre><code>python -m jobboard fetch
+python -m jobboard serve</code></pre>
+    {% endif %}
+  </div>
+  {% endif %}
+</section>
+{% endblock %}

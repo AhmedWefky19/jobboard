@@ -1,0 +1,66 @@
+{% extends "base.html" %}
+{% block title %}{{ job.title }} - {{ job.company }}{% endblock %}
+
+{% block content %}
+<div class="read-progress" data-read-progress aria-hidden="true"><i></i></div>
+
+<p class="back"><a href="{{ url_for('jobboard.index') }}">&larr; All postings</a></p>
+
+<article class="detail">
+  <header class="detail-hero">
+    <div class="detail-mark" aria-hidden="true">{{ job.company[:2] | upper or 'JB' }}</div>
+    <div class="detail-head">
+      <h1>{{ job.title }}</h1>
+      <p class="job-meta">
+        <span class="job-company">{{ job.company or 'Unknown company' }}</span>
+        <span class="sep" aria-hidden="true">&middot;</span>
+        <span class="job-place">{{ job.location or 'Location not given' }}</span>
+        {% if job.remote %}<span class="badge badge-remote">Remote</span>{% endif %}
+      </p>
+      <p class="detail-facts">
+        <span>Posted {{ job.posted_at | date }} &middot; {{ job.posted_at | ago }}</span>
+        {% if job.job_types %}<span>{{ job.job_types | join(', ') }}</span>{% endif %}
+      </p>
+    </div>
+  </header>
+
+  <div class="detail-grid">
+    <section class="detail-body">
+      <h2 class="section-title">About the role</h2>
+      {% if job.description %}
+        {% for paragraph in job.description.split('\n') %}
+          {% if paragraph.strip() %}<p>{{ paragraph }}</p>{% endif %}
+        {% endfor %}
+      {% else %}
+        <p>No description was provided for this posting.</p>
+      {% endif %}
+      {% if job.tags %}
+      <div class="detail-tags">
+        <h2 class="section-title">Tags</h2>
+        <ul class="job-tags">
+          {% for tag in job.tags %}<li>{{ tag }}</li>{% endfor %}
+        </ul>
+      </div>
+      {% endif %}
+    </section>
+
+    <aside class="detail-side">
+      <div class="side-card">
+        <dl class="facts">
+          <div><dt>Company</dt><dd>{{ job.company or 'Not given' }}</dd></div>
+          <div><dt>Location</dt><dd>{{ job.location or 'Not given' }}</dd></div>
+          <div><dt>Work mode</dt><dd>{{ 'Remote' if job.remote else 'On-site' }}</dd></div>
+          {% if job.job_types %}<div><dt>Contract</dt><dd>{{ job.job_types | join(', ') }}</dd></div>{% endif %}
+          <div><dt>Posted</dt><dd>{{ job.posted_at | date }}</dd></div>
+        </dl>
+        {% if job.url %}
+        <a class="btn btn-primary btn-block" href="{{ job.url }}" rel="noopener noreferrer" target="_blank">
+          Open the original posting <span aria-hidden="true">&nearr;</span>
+        </a>
+        {% endif %}
+        <p class="side-note">Listed on the Arbeitnow job board. Applications go to the employer.</p>
+      </div>
+    </aside>
+  </div>
+</article>
+{% endblock %}

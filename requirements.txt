@@ -1,0 +1,3 @@
+# Runtime dependencies (kept deliberately small)
+Flask>=3.0,<4
+requests>=2.31,<3
